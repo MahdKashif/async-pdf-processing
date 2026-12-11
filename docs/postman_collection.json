@@ -1,0 +1,97 @@
+{
+  "info": {
+    "name": "Async PDF Processing API",
+    "description": "Upload PDFs, track processing, read per-page Markdown and summaries. Run the requests top to bottom: the upload stores batchId/jobId in collection variables. For uploads, select files from the repository's samples/ folder in the Body tab.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:8000" },
+    { "key": "batchId", "value": "" },
+    { "key": "jobId", "value": "" }
+  ],
+  "item": [
+    {
+      "name": "Health (ready)",
+      "request": { "method": "GET", "url": "{{baseUrl}}/health/ready" }
+    },
+    {
+      "name": "List parsers",
+      "request": { "method": "GET", "url": "{{baseUrl}}/api/v1/parsers" }
+    },
+    {
+      "name": "Upload PDFs",
+      "event": [{
+        "listen": "test",
+        "script": { "exec": [
+          "pm.test('202 Accepted', () => pm.response.to.have.status(202));",
+          "const body = pm.response.json();",
+          "pm.collectionVariables.set('batchId', body.batch_id);",
+          "if (body.accepted.length) pm.collectionVariables.set('jobId', body.accepted[0].job_id);"
+        ] }
+      }],
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Idempotency-Key", "value": "{{$guid}}" }],
+        "url": "{{baseUrl}}/api/v1/documents",
+        "body": {
+          "mode": "formdata",
+          "formdata": [
+            { "key": "parser", "value": "gemini", "type": "text", "description": "pypdf | gemini | openai" },
+            { "key": "files", "type": "file", "src": "samples/01_text_report.pdf" },
+            { "key": "files", "type": "file", "src": "samples/03_mixed_text_scan_blank.pdf" },
+            { "key": "password", "value": "", "type": "text", "disabled": true, "description": "Only for encrypted PDFs" }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Batch status",
+      "request": { "method": "GET", "url": "{{baseUrl}}/api/v1/batches/{{batchId}}" }
+    },
+    {
+      "name": "Batch live events (SSE)",
+      "request": { "method": "GET", "header": [{ "key": "Accept", "value": "text/event-stream" }],
+        "url": "{{baseUrl}}/api/v1/batches/{{batchId}}/events" }
+    },
+    {
+      "name": "Job result (with pages)",
+      "request": { "method": "GET", "url": "{{baseUrl}}/api/v1/jobs/{{jobId}}" }
+    },
+    {
+      "name": "Job pages (paginated)",
+      "request": { "method": "GET", "url": {
+        "raw": "{{baseUrl}}/api/v1/jobs/{{jobId}}/pages?offset=0&limit=20",
+        "host": ["{{baseUrl}}"], "path": ["api", "v1", "jobs", "{{jobId}}", "pages"],
+        "query": [{ "key": "offset", "value": "0" }, { "key": "limit", "value": "20" }] } }
+    },
+    {
+      "name": "Download Markdown",
+      "request": { "method": "GET", "url": {
+        "raw": "{{baseUrl}}/api/v1/jobs/{{jobId}}/download?format=md",
+        "host": ["{{baseUrl}}"], "path": ["api", "v1", "jobs", "{{jobId}}", "download"],
+        "query": [{ "key": "format", "value": "md" }] } }
+    },
+    {
+      "name": "Re-process with another parser",
+      "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "url": "{{baseUrl}}/api/v1/jobs/{{jobId}}/retry",
+        "body": { "mode": "raw", "raw": "{\"parser\": \"pypdf\"}" } }
+    },
+    {
+      "name": "Re-run summary only",
+      "request": { "method": "POST", "url": "{{baseUrl}}/api/v1/jobs/{{jobId}}/summary/retry" }
+    },
+    {
+      "name": "Cancel job",
+      "request": { "method": "POST", "url": "{{baseUrl}}/api/v1/jobs/{{jobId}}/cancel" }
+    },
+    {
+      "name": "Delete job",
+      "request": { "method": "DELETE", "url": "{{baseUrl}}/api/v1/jobs/{{jobId}}" }
+    },
+    {
+      "name": "Queue and worker stats",
+      "request": { "method": "GET", "url": "{{baseUrl}}/api/v1/stats" }
+    }
+  ]
+}

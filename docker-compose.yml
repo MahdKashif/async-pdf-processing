@@ -1,0 +1,104 @@
+# Async PDF processing: React UI (nginx) -> FastAPI -> Redis Streams -> workers.
+#
+#   cp .env.example .env        # optional: add GEMINI_API_KEY / OPENAI_API_KEY
+#   docker compose up --build
+#   open http://localhost:3000  (API docs: http://localhost:8000/docs)
+#
+# Scale workers:  docker compose up -d --scale worker=4
+
+x-backend-env: &backend-env
+  REDIS_URL: redis://redis:6379/0
+  STORAGE_DIR: /data/uploads
+  LOG_LEVEL: ${LOG_LEVEL:-INFO}
+  LOG_FORMAT: ${LOG_FORMAT:-json}
+  GEMINI_MODE: ${GEMINI_MODE:-auto}
+  GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+  GEMINI_MODEL_ID: ${GEMINI_MODEL_ID:-gemini-3.1-flash-lite}
+  GEMINI_RPM: ${GEMINI_RPM:-15}
+  OPENAI_MODE: ${OPENAI_MODE:-auto}
+  OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+  OPENAI_MODEL_ID: ${OPENAI_MODEL_ID:-gpt-5-mini}
+  OPENAI_RPM: ${OPENAI_RPM:-30}
+  MAX_FILE_SIZE_MB: ${MAX_FILE_SIZE_MB:-20}
+  MAX_FILES_PER_UPLOAD: ${MAX_FILES_PER_UPLOAD:-10}
+  MAX_PAGES_PER_FILE: ${MAX_PAGES_PER_FILE:-200}
+  RESULT_TTL_S: ${RESULT_TTL_S:-86400}
+  MOCK_LATENCY_MS: ${MOCK_LATENCY_MS:-400}
+  MOCK_FAILURE_RATE: ${MOCK_FAILURE_RATE:-0}
+  MOCK_RATE_LIMIT_RATE: ${MOCK_RATE_LIMIT_RATE:-0}
+  CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000,http://localhost:5173}
+
+services:
+  redis:
+    image: redis:7.4-alpine
+    # AOF persistence: queued jobs and results survive a Redis restart.
+    command: ["redis-server", "--appendonly", "yes", "--appendfsync", "everysec",
+              "--maxmemory-policy", "noeviction"]
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  api:
+    build:
+      context: ./backend
+      target: base  # the Dockerfile's last stage is `test`; without this compose builds that
+    environment: *backend-env
+    ports:
+      - "8000:8000"
+    volumes:
+      - uploads:/data/uploads
+    depends_on:
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/health/ready', timeout=3).status == 200 else 1)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
+    restart: unless-stopped
+
+  worker:
+    build:
+      context: ./backend
+      target: base
+    command: ["python", "-m", "app.worker.main"]
+    environment:
+      <<: *backend-env
+      WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-2}
+    volumes:
+      - uploads:/data/uploads
+    depends_on:
+      redis:
+        condition: service_healthy
+    # Heartbeat file is touched every 10s by the worker's liveness loop.
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os,time,sys; sys.exit(0 if time.time() - os.path.getmtime('/tmp/worker-heartbeat') < 60 else 1)"]
+      interval: 20s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    deploy:
+      replicas: 2
+    # Give in-flight jobs time to finish on `docker compose stop`; unfinished
+    # jobs are left pending and reclaimed by another worker.
+    stop_grace_period: 60s
+    restart: unless-stopped
+
+  frontend:
+    build: ./frontend
+    ports:
+      - "3000:80"
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  redis-data:
+  uploads:
