@@ -38,6 +38,10 @@ docker compose up -d --scale worker=4
 
 ## Architecture
 
+> **More detail:**
+> - [docs/DIAGRAMS.md](docs/DIAGRAMS.md): 18 diagrams covering deployment, use cases, queue topology, every fallback chain, crash recovery, logging and architectural decisions.
+> - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): the written design document.
+
 ```mermaid
 flowchart LR
     UI["React UI<br/>(nginx)"] -->|"POST /documents<br/>GET /jobs, /batches"| API["FastAPI"]

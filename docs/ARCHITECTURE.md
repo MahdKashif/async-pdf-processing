@@ -8,7 +8,7 @@ This document explains how the Async PDF Processing service is built and why. It
 - how each edge case is handled;
 - how the system is tested.
 
-For setup and the API reference, see [README.md](../README.md). This document links to the code that implements each decision, so you can check every claim against the source.
+For setup and the API reference, see [README.md](../README.md). For the diagrams (architecture, use cases, queue, fallback chains, crash recovery, logging), see [DIAGRAMS.md](DIAGRAMS.md). This document links to the code that implements each decision, so you can check every claim against the source.
 
 ---
 
